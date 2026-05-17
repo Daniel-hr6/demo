@@ -1,72 +1,123 @@
+require('dotenv').config();
 const express = require('express');
 const cors = require('cors');
-const fs = require('fs').promises;
 const path = require('path');
 const multer = require('multer');
+const mongoose = require('mongoose');
+const cloudinary = require('cloudinary').v2;
+const { CloudinaryStorage } = require('multer-storage-cloudinary');
 
-// Ensure uploads directory exists
-const fsSync = require('fs');
-const uploadDir = path.join(__dirname, 'uploads');
-if (!fsSync.existsSync(uploadDir)){
-    fsSync.mkdirSync(uploadDir);
+// 1. Configuracion de Base de Datos
+// Conectamos a MongoDB. Si no hay URI (ej. sin configurar), mostraremos un aviso.
+if (process.env.MONGODB_URI) {
+    mongoose.connect(process.env.MONGODB_URI)
+        .then(() => console.log('Conectado a MongoDB Atlas'))
+        .catch(err => console.error('Error conectando a MongoDB:', err));
+} else {
+    console.warn('⚠️ ATENCION: MONGODB_URI no está definido en .env. La base de datos no funcionará.');
 }
 
-// Configure multer storage
-const storage = multer.diskStorage({
-    destination: function (req, file, cb) {
-        cb(null, 'uploads/')
+// 2. Modelos de Base de Datos (Mongoose)
+const ProductSchema = new mongoose.Schema({
+    id: String,
+    name: String,
+    category: String,
+    price: Number,
+    description: String,
+    image: String,
+    stock: Number
+}, { strict: false });
+const Product = mongoose.model('Product', ProductSchema);
+
+const CarouselSchema = new mongoose.Schema({
+    id: String,
+    image: String,
+    title: String,
+    link: String,
+    order: Number
+}, { strict: false });
+const Carousel = mongoose.model('Carousel', CarouselSchema);
+
+const ConfigSchema = new mongoose.Schema({
+    id: { type: String, default: 'main' },
+    password: { type: String, default: 'admin' },
+    companyName: String,
+    contactPhone: String,
+    whatsappNumber: String,
+    contactEmail: String,
+    currencySymbol: String,
+    facebookUrl: String,
+    instagramUrl: String,
+    tiktokUrl: String,
+    footerText: String,
+    brandColor: String,
+    accentColor: String,
+    headerLogo: String,
+    footerLogo: String
+}, { strict: false });
+const Config = mongoose.model('Config', ConfigSchema);
+
+// 3. Configuracion de Cloudinary
+cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
+});
+
+const storage = new CloudinaryStorage({
+    cloudinary: cloudinary,
+    params: {
+        folder: 'catalog-app-uploads',
+        allowed_formats: ['jpg', 'jpeg', 'png', 'webp', 'gif']
     },
-    filename: function (req, file, cb) {
-        cb(null, 'img-' + Date.now() + path.extname(file.originalname))
-    }
 });
 const upload = multer({ storage: storage });
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const DB_FILE = path.join(__dirname, 'db.json');
 
 app.use(cors());
 app.use(express.json());
 
-// Serve static files from the same directory
+// Servir archivos estáticos del frontend
 app.use(express.static(__dirname));
-
-// Expose the uploads directory securely
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
-
-// Function to read JSON db
-async function readDB() {
-    const data = await fs.readFile(DB_FILE, 'utf8');
-    return JSON.parse(data);
-}
-
-// Function to write to JSON db
-async function writeDB(data) {
-    await fs.writeFile(DB_FILE, JSON.stringify(data, null, 2));
-}
 
 // --- API Endpoints ---
 
-// Middleware to authenticate admin
+// Funcion auxiliar para obtener config siempre
+async function getConfig() {
+    let conf = await Config.findOne({ id: 'main' });
+    if (!conf) {
+        conf = new Config({ id: 'main', password: 'admin' });
+        await conf.save();
+    }
+    return conf;
+}
+
+// Middleware de autenticacion
 const authenticate = async (req, res, next) => {
-    const db = await readDB();
-    const storedPwd = db.config.password || 'admin';
-    const reqPwd = req.headers['x-admin-password'];
-    if (reqPwd === storedPwd) {
-        next();
-    } else {
-        res.status(401).json({ error: 'Unauthorized' });
+    try {
+        const conf = await getConfig();
+        const reqPwd = req.headers['x-admin-password'];
+        if (reqPwd === conf.password) {
+            next();
+        } else {
+            res.status(401).json({ error: 'Unauthorized' });
+        }
+    } catch (err) {
+        res.status(500).json({ error: 'Auth error' });
     }
 };
 
 // GET /api/config
 app.get('/api/config', async (req, res) => {
     try {
-        const db = await readDB();
-        const conf = { ...db.config };
-        delete conf.password;
-        res.json(conf);
+        const conf = await getConfig();
+        const confObj = conf.toObject();
+        delete confObj.password;
+        delete confObj._id;
+        delete confObj.__v;
+        res.json(confObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to read database' });
     }
@@ -75,9 +126,8 @@ app.get('/api/config', async (req, res) => {
 // POST /api/check-password
 app.post('/api/check-password', async (req, res) => {
     try {
-        const db = await readDB();
-        const storedPwd = db.config.password || 'admin';
-        if (req.body.password === storedPwd) {
+        const conf = await getConfig();
+        if (req.body.password === conf.password) {
             res.json({ success: true });
         } else {
             res.status(401).json({ error: 'Invalid password' });
@@ -92,18 +142,22 @@ app.post('/api/upload', authenticate, upload.single('image'), (req, res) => {
     if (!req.file) {
         return res.status(400).json({ error: 'No image provided' });
     }
-    res.json({ url: `/uploads/${req.file.filename}` });
+    // req.file.path contiene la URL de Cloudinary
+    res.json({ url: req.file.path });
 });
 
 // PUT /api/config
 app.put('/api/config', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        db.config = { ...db.config, ...req.body };
-        await writeDB(db);
-        const conf = { ...db.config };
-        delete conf.password;
-        res.json(conf);
+        const conf = await getConfig();
+        Object.assign(conf, req.body);
+        await conf.save();
+        
+        const confObj = conf.toObject();
+        delete confObj.password;
+        delete confObj._id;
+        delete confObj.__v;
+        res.json(confObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to update configuration' });
     }
@@ -112,8 +166,8 @@ app.put('/api/config', authenticate, async (req, res) => {
 // GET /api/products
 app.get('/api/products', async (req, res) => {
     try {
-        const db = await readDB();
-        res.json(db.products);
+        const products = await Product.find({}, { _id: 0, __v: 0 });
+        res.json(products);
     } catch (err) {
         res.status(500).json({ error: 'Failed to read database' });
     }
@@ -122,17 +176,17 @@ app.get('/api/products', async (req, res) => {
 // POST /api/products
 app.post('/api/products', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        const newProduct = req.body;
-        
-        // Generate a random ID if not provided
-        if (!newProduct.id) {
-            newProduct.id = 'p' + Date.now().toString();
+        const newProductData = req.body;
+        if (!newProductData.id) {
+            newProductData.id = 'p' + Date.now().toString();
         }
+        const newProduct = new Product(newProductData);
+        await newProduct.save();
         
-        db.products.push(newProduct);
-        await writeDB(db);
-        res.status(201).json(newProduct);
+        const prodObj = newProduct.toObject();
+        delete prodObj._id;
+        delete prodObj.__v;
+        res.status(201).json(prodObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to add product' });
     }
@@ -141,16 +195,19 @@ app.post('/api/products', authenticate, async (req, res) => {
 // PUT /api/products/:id
 app.put('/api/products/:id', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        const index = db.products.findIndex(p => p.id === req.params.id);
-        
-        if (index === -1) {
+        const product = await Product.findOneAndUpdate(
+            { id: req.params.id }, 
+            req.body, 
+            { new: true }
+        );
+        if (!product) {
             return res.status(404).json({ error: 'Product not found' });
         }
         
-        db.products[index] = { ...db.products[index], ...req.body };
-        await writeDB(db);
-        res.json(db.products[index]);
+        const prodObj = product.toObject();
+        delete prodObj._id;
+        delete prodObj.__v;
+        res.json(prodObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to update product' });
     }
@@ -159,9 +216,8 @@ app.put('/api/products/:id', authenticate, async (req, res) => {
 // DELETE /api/products/:id
 app.delete('/api/products/:id', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        db.products = db.products.filter(p => p.id !== req.params.id);
-        await writeDB(db);
+        const result = await Product.findOneAndDelete({ id: req.params.id });
+        if (!result) return res.status(404).json({ error: 'Product not found' });
         res.json({ message: 'Product deleted' });
     } catch (err) {
         res.status(500).json({ error: 'Failed to delete product' });
@@ -173,37 +229,43 @@ app.delete('/api/products/:id', authenticate, async (req, res) => {
 // GET /api/carousel
 app.get('/api/carousel', async (req, res) => {
     try {
-        const db = await readDB();
-        res.json(db.carousel || []);
+        const slides = await Carousel.find({}, { _id: 0, __v: 0 });
+        res.json(slides);
     } catch (err) {
         res.status(500).json({ error: 'Failed to read carousel' });
     }
 });
 
-// POST /api/carousel  (add slide)
+// POST /api/carousel
 app.post('/api/carousel', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        if (!db.carousel) db.carousel = [];
-        const slide = { ...req.body, id: 'slide' + Date.now() };
-        db.carousel.push(slide);
-        await writeDB(db);
-        res.status(201).json(slide);
+        const slideData = { ...req.body, id: 'slide' + Date.now() };
+        const newSlide = new Carousel(slideData);
+        await newSlide.save();
+        
+        const slideObj = newSlide.toObject();
+        delete slideObj._id;
+        delete slideObj.__v;
+        res.status(201).json(slideObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to add slide' });
     }
 });
 
-// PUT /api/carousel/:id  (update slide)
+// PUT /api/carousel/:id
 app.put('/api/carousel/:id', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        if (!db.carousel) db.carousel = [];
-        const idx = db.carousel.findIndex(s => s.id === req.params.id);
-        if (idx === -1) return res.status(404).json({ error: 'Slide not found' });
-        db.carousel[idx] = { ...db.carousel[idx], ...req.body };
-        await writeDB(db);
-        res.json(db.carousel[idx]);
+        const slide = await Carousel.findOneAndUpdate(
+            { id: req.params.id }, 
+            req.body, 
+            { new: true }
+        );
+        if (!slide) return res.status(404).json({ error: 'Slide not found' });
+        
+        const slideObj = slide.toObject();
+        delete slideObj._id;
+        delete slideObj.__v;
+        res.json(slideObj);
     } catch (err) {
         res.status(500).json({ error: 'Failed to update slide' });
     }
@@ -212,10 +274,8 @@ app.put('/api/carousel/:id', authenticate, async (req, res) => {
 // DELETE /api/carousel/:id
 app.delete('/api/carousel/:id', authenticate, async (req, res) => {
     try {
-        const db = await readDB();
-        if (!db.carousel) db.carousel = [];
-        db.carousel = db.carousel.filter(s => s.id !== req.params.id);
-        await writeDB(db);
+        const result = await Carousel.findOneAndDelete({ id: req.params.id });
+        if (!result) return res.status(404).json({ error: 'Slide not found' });
         res.json({ message: 'Slide deleted' });
     } catch (err) {
         res.status(500).json({ error: 'Failed to delete slide' });
