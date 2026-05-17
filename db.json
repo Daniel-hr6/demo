@@ -1,0 +1,82 @@
+{
+  "config": {
+    "password": "1234",
+    "whatsapp": "4661074905",
+    "messenger": "https://m.me/61586445820694",
+    "brandName": "Tienda Chan",
+    "pageTitle": "Catálogo Increíble",
+    "footerDesc": "Gracias por visitarnos.",
+    "currency": "$",
+    "currencyCode": "MXM",
+    "preferredContact": "whatsapp",
+    "greetingMessage": "¡Hola! Me gustaría hacer una consulta sobre las macetas.",
+    "logoUrl": "/uploads/img-1778737007550.png",
+    "clrBackground": "#ffffff",
+    "clrSurface": "#2f3640",
+    "clrTextMain": "#2c2c2a",
+    "clrAccent": "#a67c52"
+  },
+  "carousel": [
+    {
+      "id": "slide1",
+      "title": "Arte en cada detalle",
+      "subtitle": "Ver Colección",
+      "subtitleLink": "#catalogo",
+      "image": "/uploads/img-1778299036062.png",
+      "dark": false
+    },
+    {
+      "id": "slide2",
+      "title": "Piezas Únicas y Artesanales",
+      "subtitle": "Encuentra la tuya",
+      "subtitleLink": "#catalogo",
+      "image": "/uploads/img-1778299036062.png",
+      "dark": true
+    },
+    {
+      "id": "slide3",
+      "title": "Tierra y Barro Vivo",
+      "subtitle": "Diseños exclusivos hechos a mano",
+      "subtitleLink": "#catalogo",
+      "image": "/uploads/img-1778299036062.png",
+      "dark": false
+    },
+    {
+      "id": "slide4",
+      "title": "Tu Espacio, Tu Estilo",
+      "subtitle": "Pídela personalizada por WhatsApp",
+      "subtitleLink": "#catalogo",
+      "image": "/uploads/img-1778299036062.png",
+      "dark": true
+    }
+  ],
+  "products": [
+    {
+      "id": "m02",
+      "name": "Cilindro Minimalista Blanco",
+      "description": "Maceta de cerámica con esmalte mate artesanal. Líneas puras que resaltan el verde de tus plantas de interior.",
+      "price": 520,
+      "image": "https://images.unsplash.com/photo-1497250681960-ef046c08a56e?auto=format&fit=crop&q=80&w=800",
+      "category": "Cerámica",
+      "stock": 1
+    },
+    {
+      "id": "m03",
+      "name": "Maceta Texturizada 'Carbón'",
+      "description": "Acabado rústico y poroso intenso en tono oscuro. Perfecta para contrastar con plantas de hojas grandes y claras.",
+      "price": 480,
+      "image": "/uploads/img-1778298765613.png",
+      "category": "Concreto",
+      "stock": 2
+    },
+    {
+      "id": "m04",
+      "name": "Set Macetas 'kk'",
+      "description": "Trío de macetas de diferentes tamaños para crear composiciones armónicas en cualquier rincón de tu hogar.",
+      "price": 890,
+      "image": "/uploads/img-1778298887060.JPEG",
+      "category": "Terracota",
+      "stock": 10
+    }
+  ]
+}
